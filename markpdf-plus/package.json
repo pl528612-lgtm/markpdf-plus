@@ -1,0 +1,5 @@
+{
+  "name": "markpdf-plus",
+  "private": true,
+  "engines": { "node": ">=18" }
+}

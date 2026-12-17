@@ -1,0 +1,1129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MarkPDF+ 변환기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="PDF·Word·PowerPoint·Excel·이미지·오디오·HTML·CSV·JSON·XML·ZIP·EPUB·YouTube를 Markdown(.md)으로 변환하는 브라우저 도구">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<style>
+/* Layout: 왼쪽 입력·옵션·대기열 / 오른쪽 고정 미리보기, 모바일은 한 열 */
+:root{
+  --bg:#f3f6f7; --surface:#ffffff; --sunken:#eaf0f1; --ink:#15212a; --muted:#56666f; --line:#d6dfe3;
+  --accent:#0b6e64; --accent-ink:#ffffff; --accent-soft:#dff0ec;
+  --ok:#2c7a46; --warn:#9a6614; --err:#b3352a; --ok-soft:#e1f1e6; --warn-soft:#f7ecd9; --err-soft:#f8e2df;
+  --code-bg:#eef3f4;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1417; --surface:#152025; --sunken:#111a1e; --ink:#e2eaec; --muted:#93a5ac; --line:#26353c;
+  --accent:#4fc1b1; --accent-ink:#06201c; --accent-soft:#143530;
+  --ok:#6cc58a; --warn:#e0b25e; --err:#f08a7e; --ok-soft:#14301f; --warn-soft:#352a12; --err-soft:#3a1c18;
+  --code-bg:#0f191d; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1417; --surface:#152025; --sunken:#111a1e; --ink:#e2eaec; --muted:#93a5ac; --line:#26353c;
+  --accent:#4fc1b1; --accent-ink:#06201c; --accent-soft:#143530;
+  --ok:#6cc58a; --warn:#e0b25e; --err:#f08a7e; --ok-soft:#14301f; --warn-soft:#352a12; --err-soft:#3a1c18;
+  --code-bg:#0f191d; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 40px}
+.wrap{max-width:1280px;margin:0 auto}
+a{color:var(--accent)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header.top{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between;padding-block:32px 24px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:14px;align-items:center}
+.mark{font-family:var(--f-mono);font-weight:600;font-size:20px;width:46px;height:46px;border-radius:9px;display:grid;place-items:center;background:var(--ink);color:var(--bg);letter-spacing:-1px}
+.brand small{display:block;font-family:var(--f-mono);font-size:12px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+h1{font-size:clamp(22px,3vw,30px);line-height:1.25;margin:0;text-wrap:balance;font-weight:700}
+.lede{margin:10px 0 0;color:var(--muted);max-width:62ch}
+.env{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.chip[data-s="on"] .dot{background:var(--ok)} .chip[data-s="off"] .dot{background:var(--err)} .chip[data-s="wait"] .dot{background:var(--warn)}
+
+main.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;padding-top:24px;align-items:start}
+@media (max-width:920px){main.grid{grid-template-columns:minmax(0,1fr)}}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+.drop{display:block;border:1.5px dashed var(--line);border-radius:var(--r);background:var(--surface);padding:28px 20px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop strong{display:block;font-size:16px}
+.drop span{color:var(--muted);font-size:13px}
+.drop .glyph{font-family:var(--f-mono);font-size:13px;color:var(--accent);margin-bottom:8px;letter-spacing:.04em}
+
+.yt{display:flex;gap:8px}
+.yt input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:9px 12px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.ghost{background:transparent}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:5px 10px;font-size:13px}
+
+.formats{display:flex;flex-wrap:wrap;gap:6px}
+.fmt{font-family:var(--f-mono);font-size:12px;padding:3px 8px;border-radius:6px;background:var(--sunken);color:var(--muted);border:1px solid var(--line)}
+.fmt b{color:var(--ink);font-weight:600}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+details.opts>summary{list-style:none;cursor:pointer;padding:12px 16px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+details.opts>summary::-webkit-details-marker{display:none}
+details.opts>summary::after{content:"+";font-family:var(--f-mono);color:var(--muted)}
+details.opts[open]>summary::after{content:"−"}
+.optbody{padding:0 16px 14px;display:grid;gap:14px}
+fieldset{border:0;margin:0;padding:12px 0 0;border-top:1px solid var(--line);display:grid;gap:8px}
+legend{font-size:12.5px;font-weight:600;letter-spacing:.02em;color:var(--muted);padding:0 0 4px}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.row label{display:inline-flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+.row select,.row input[type=number]{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px 8px;font-size:14px}
+.row input[type=number]{width:96px}
+.hint{font-size:12.5px;color:var(--muted);margin:0}
+
+.qhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.qhead h2{font-size:15px;margin:0}
+.qhead .count{font-family:var(--f-mono);font-size:12px;color:var(--muted);margin-left:6px;font-weight:400}
+.qbtns{display:flex;gap:6px;flex-wrap:wrap}
+ul.queue{list-style:none;margin:0;padding:6px;max-height:420px;overflow:auto}
+ul.queue:empty::before{content:"변환할 파일이 여기에 표시됩니다.";display:block;padding:18px 10px;color:var(--muted);font-size:14px;text-align:center}
+.item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.item:hover{background:var(--sunken)}
+.item[aria-selected="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.kind{font-family:var(--f-mono);font-size:10.5px;font-weight:600;text-transform:uppercase;width:44px;text-align:center;padding:3px 0;border-radius:5px;background:var(--sunken);color:var(--muted);border:1px solid var(--line)}
+.iname{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.isub{grid-column:2;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.st{font-size:11.5px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.st[data-s="queued"]{background:var(--sunken);color:var(--muted)}
+.st[data-s="working"]{background:var(--warn-soft);color:var(--warn)}
+.st[data-s="done"]{background:var(--ok-soft);color:var(--ok)}
+.st[data-s="error"]{background:var(--err-soft);color:var(--err)}
+
+.preview{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);display:flex;flex-direction:column;min-height:560px;max-height:calc(100vh - 24px)}
+@media (max-width:920px){.preview{position:static;max-height:none}}
+.phead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ptitle{min-width:0}
+.ptitle h2{font-size:15px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptitle p{margin:0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tabs{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.tabs button{border:0;background:transparent;padding:6px 12px;font-size:13px;cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.pactions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.notes{margin:0;padding:10px 16px 10px 34px;font-size:13px;background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--line)}
+.notes li+li{margin-top:2px}
+.pbody{flex:1;overflow:auto;min-height:0}
+.empty{padding:48px 24px;color:var(--muted);text-align:center}
+pre.raw{margin:0;padding:18px 20px;font-family:var(--f-mono);font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;background:var(--code-bg);min-height:100%}
+.md{padding:20px 24px 32px;max-width:78ch}
+.md h1{font-size:24px;margin:0 0 12px}
+.md h2{font-size:19px;margin:28px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.md h3{font-size:16px;margin:22px 0 8px}
+.md h4,.md h5,.md h6{font-size:15px;margin:18px 0 6px}
+.md p,.md ul,.md ol{margin:0 0 12px}
+.md hr{border:0;border-top:1px dashed var(--line);margin:24px 0}
+.md blockquote{margin:0 0 12px;padding:4px 14px;border-left:3px solid var(--accent);color:var(--muted)}
+.md code{font-family:var(--f-mono);font-size:.9em;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+.md pre{background:var(--code-bg);padding:12px 14px;border-radius:8px;overflow:auto}
+.md pre code{background:none;padding:0}
+.md .tw{overflow-x:auto;margin:0 0 14px}
+.md table{border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.md th,.md td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+.md th{background:var(--sunken);font-weight:600}
+.md img{display:none}
+
+.progress{padding:16px 20px;font-family:var(--f-mono);font-size:13px;color:var(--muted)}
+footer{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:space-between}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;z-index:50;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">#↓</div>
+      <div><small>MarkPDF+</small><h1>여러 형식 파일을 Markdown으로</h1></div>
+    </div>
+    <p class="lede">PDF·Word·PowerPoint·Excel·이미지·오디오·HTML·CSV·JSON·XML·ZIP·EPUB·YouTube 링크를 넣으면 제목·목록·표 구조를 살려 <code>.md</code>로 바꿉니다. 파일은 서버로 보내지 않고 브라우저에서 처리합니다.</p>
+  </div>
+  <div class="env" aria-label="실행 환경">
+    <span class="chip" id="envClaude" data-s="wait"><span class="dot"></span>Claude 비전 확인 중</span>
+    <span class="chip" id="envNet" data-s="wait"><span class="dot"></span>외부 모델 확인 중</span>
+    <span class="chip" id="envApi" data-s="wait"><span class="dot"></span>YouTube 자막 API 확인 중</span>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="col" aria-label="입력">
+    <label class="drop" id="drop" for="fileInput">
+      <div class="glyph">PDF · DOCX · PPTX · XLSX · IMG · AUDIO · HTML · CSV · JSON · XML · ZIP · EPUB</div>
+      <strong>파일을 끌어다 놓거나 클릭해서 선택하세요</strong>
+      <span>여러 파일을 한 번에 선택할 수 있어요 · 넣으면 바로 변환합니다</span>
+      <input type="file" id="fileInput" multiple hidden>
+    </label>
+
+    <form class="yt" id="ytForm" autocomplete="off">
+      <input id="ytUrl" type="url" inputmode="url" placeholder="YouTube 주소 붙여넣기 (watch, youtu.be, shorts)" aria-label="YouTube 주소">
+      <button class="btn" type="submit">추가</button>
+    </form>
+
+    <div class="formats" id="formats" aria-label="지원 형식"></div>
+
+    <details class="opts panel" open>
+      <summary>변환 옵션</summary>
+      <div class="optbody">
+        <fieldset><legend>PDF</legend>
+          <div class="row">
+            <label><input type="checkbox" id="optHeadings" checked> 글자 크기로 제목(#) 감지</label>
+            <label><input type="checkbox" id="optPageBreak" checked> 페이지 구분선 넣기</label>
+          </div>
+        </fieldset>
+        <fieldset><legend>OCR · 이미지 속 글자</legend>
+          <div class="row">
+            <label>OCR <select id="optOcr"><option value="auto">자동 (스캔 페이지만)</option><option value="all">모든 페이지</option><option value="off">끄기</option></select></label>
+            <label>엔진 <select id="optOcrEngine"><option value="auto">자동</option><option value="claude">Claude 비전</option><option value="tesseract">Tesseract</option></select></label>
+          </div>
+          <div class="row">
+            <span class="hint">Tesseract 인식 언어</span>
+            <label><input type="checkbox" class="optLang" value="kor" checked> 한국어</label>
+            <label><input type="checkbox" class="optLang" value="eng" checked> English</label>
+            <label><input type="checkbox" class="optLang" value="jpn"> 日本語</label>
+          </div>
+        </fieldset>
+        <fieldset><legend>이미지 · 오디오</legend>
+          <div class="row">
+            <label><input type="checkbox" id="optCaption" checked> 이미지 설명(캡션) 생성</label>
+            <label><input type="checkbox" id="optFullExif"> 전체 EXIF 태그 포함</label>
+          </div>
+          <div class="row">
+            <label><input type="checkbox" id="optTranscribe" checked> 음성 받아쓰기</label>
+            <label>모델 <select id="optWhisper"><option value="onnx-community/whisper-tiny">tiny (빠름)</option><option value="onnx-community/whisper-base" selected>base</option><option value="onnx-community/whisper-small">small (정확)</option></select></label>
+            <label>언어 <select id="optSpeechLang"><option value="korean">한국어</option><option value="english">English</option><option value="japanese">日本語</option></select></label>
+          </div>
+        </fieldset>
+        <fieldset><legend>데이터 · 웹 문서</legend>
+          <div class="row">
+            <label>표 최대 행 수 <input type="number" id="optMaxRows" min="0" step="100" value="5000"></label>
+            <label><input type="checkbox" id="optRaw"> JSON·XML 원문도 코드블록으로</label>
+          </div>
+          <div class="row">
+            <label><input type="checkbox" id="optMainOnly" checked> HTML 본문만 (메뉴·머리말 제외)</label>
+          </div>
+          <p class="hint">행 수 0은 제한 없음. 공공데이터 OpenAPI 응답(XML·JSON)은 반복되는 항목을 찾아 표로 만듭니다.</p>
+        </fieldset>
+      </div>
+    </details>
+
+    <div class="panel">
+      <div class="qhead">
+        <h2>변환 목록<span class="count" id="qCount">0</span></h2>
+        <div class="qbtns">
+          <button class="btn sm" id="btnZip" disabled>모두 ZIP 저장</button>
+          <button class="btn sm ghost" id="btnClear">비우기</button>
+        </div>
+      </div>
+      <ul class="queue" id="queue" role="listbox" aria-label="변환 목록"></ul>
+    </div>
+  </section>
+
+  <section class="panel preview" aria-label="미리보기">
+    <div class="phead">
+      <div class="ptitle"><h2 id="pName">미리보기</h2><p id="pMeta">변환이 끝난 파일을 고르면 결과가 여기에 나타납니다.</p></div>
+      <div class="pactions">
+        <div class="tabs" role="group" aria-label="보기 방식">
+          <button id="tabRender" aria-pressed="true">미리보기</button>
+          <button id="tabRaw" aria-pressed="false">Markdown</button>
+        </div>
+        <button class="btn sm" id="btnCopy" disabled>복사</button>
+        <button class="btn sm" id="btnRedo" disabled>다시 변환</button>
+        <button class="btn sm primary" id="btnSave" disabled>.md 저장</button>
+      </div>
+    </div>
+    <ul class="notes" id="pNotes" hidden></ul>
+    <div class="pbody" id="pBody"><div class="empty">아직 선택한 파일이 없습니다.</div></div>
+  </section>
+</main>
+
+<footer>
+  <span>모든 변환은 브라우저 안에서 이루어집니다. Claude 비전을 쓰는 OCR·캡션만 이미지가 Claude로 전송됩니다.</span>
+  <span>Tesseract OCR·Whisper 받아쓰기·YouTube 자막은 배포판(Vercel)에서 동작합니다.</span>
+</footer>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+/* =========================================================================
+   MarkPDF+  — 변환기 레지스트리 구조
+   새 형식을 추가하려면 registerConverter({...})를 하나 더 호출하면 됩니다.
+   convert(file, ctx) 는 { markdown, notes } 를 돌려줍니다.
+   ctx = { opts, progress(msg), note(msg), depth, convertChild(file, path) }
+   ========================================================================= */
+'use strict';
+const CDN = 'https://cdn.jsdelivr.net/npm/';
+const LIB = {
+  pdf: CDN + 'pdfjs-dist@3.11.174/build/pdf.min.js',
+  pdfWorker: CDN + 'pdfjs-dist@3.11.174/build/pdf.worker.min.js',
+  pdfCmaps: CDN + 'pdfjs-dist@3.11.174/cmaps/',
+  pdfFonts: CDN + 'pdfjs-dist@3.11.174/standard_fonts/',
+  tesseract: CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js',
+  mammoth: CDN + 'mammoth@1.8.0/mammoth.browser.min.js',
+  turndown: CDN + 'turndown@7.2.0/dist/turndown.js',
+  turndownGfm: CDN + 'turndown-plugin-gfm@1.0.2/dist/turndown-plugin-gfm.js',
+  xlsx: CDN + 'xlsx@0.18.5/dist/xlsx.full.min.js',
+  exifr: CDN + 'exifr@7.1.3/dist/full.umd.js',
+  papa: CDN + 'papaparse@5.4.1/papaparse.min.js',
+  mediatags: CDN + 'jsmediatags@3.9.7/dist/jsmediatags.min.js',
+  transformers: CDN + '@huggingface/transformers@3.0.2/dist/transformers.min.js',
+};
+
+/* ---------- 공통 유틸 ---------- */
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const scriptCache = {};
+function loadScript(url) {
+  if (!scriptCache[url]) scriptCache[url] = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = url; s.async = true;
+    s.onload = () => res(); s.onerror = () => { delete scriptCache[url]; rej(new Error('라이브러리를 불러오지 못했습니다: ' + url.replace(CDN, ''))); };
+    document.head.appendChild(s);
+  });
+  return scriptCache[url];
+}
+function extOf(name) { const m = /\.([^.\/]+)$/.exec(name || ''); return m ? m[1].toLowerCase() : ''; }
+function baseName(name) { return (name || '').split('/').pop().replace(/\.[^.]+$/, ''); }
+function fmtBytes(n) { if (n == null) return ''; if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; }
+function fmtTime(sec) { if (!isFinite(sec)) return ''; sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); }
+
+/** UTF-8로 먼저 읽고, 실패하면 EUC-KR(CP949)로 다시 읽습니다. 공공데이터 CSV에 흔한 경우입니다. */
+function decodeText(buf, hint) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  if (u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) return new TextDecoder('utf-8').decode(u8.subarray(3));
+  if (u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8.subarray(2));
+  if (u8[0] === 0xFE && u8[1] === 0xFF) return new TextDecoder('utf-16be').decode(u8.subarray(2));
+  if (hint) { try { return new TextDecoder(hint).decode(u8); } catch (e) { /* 알 수 없는 인코딩 이름 */ } }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
+  catch (e) { return new TextDecoder('euc-kr').decode(u8); }
+}
+function sniffCharset(u8) {
+  const head = new TextDecoder('latin1').decode(u8.subarray(0, 4096));
+  const m = /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(head) || /encoding\s*=\s*["']([\w-]+)["']/i.exec(head);
+  return m ? m[1].toLowerCase() : null;
+}
+function cell(v) { return String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim(); }
+/** 2차원 배열 → Markdown 표 (첫 행 = 머리글) */
+function toMdTable(rows) {
+  rows = rows.filter(r => r && r.some(c => String(c ?? '').trim() !== ''));
+  if (!rows.length) return '';
+  let w = 0; for (const r of rows) if (r.length > w) w = r.length;
+  const line = r => { const a = new Array(w); for (let i = 0; i < w; i++) a[i] = cell(r[i]); return '| ' + a.join(' | ') + ' |'; };
+  const out = [line(rows[0]), '| ' + new Array(w).fill('---').join(' | ') + ' |'];
+  for (let i = 1; i < rows.length; i++) out.push(line(rows[i]));
+  return out.join('\n');
+}
+function limitRows(rows, ctx, label) {
+  const max = ctx.opts.maxRows;
+  if (max > 0 && rows.length - 1 > max) { ctx.note(`${label}: ${rows.length - 1}행 중 앞 ${max}행만 표에 넣었습니다 (옵션에서 조정).`); return rows.slice(0, max + 1); }
+  return rows;
+}
+function kvTable(pairs) { const rows = [['항목', '내용']]; for (const [k, v] of pairs) if (v !== undefined && v !== null && String(v).trim() !== '') rows.push([k, v]); return rows.length > 1 ? toMdTable(rows) : ''; }
+function tidy(md) { return md.replace(/\r\n?/g, '\n').replace(/^(\s*)([-*]|\d+\.) {2,}(?=\S)/gm, '$1$2 ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'; }
+function shiftHeadings(md, n) {
+  if (!n) return md; let fence = false;
+  return md.split('\n').map(l => { if (/^(```|~~~)/.test(l)) fence = !fence; if (fence) return l; return l.replace(/^(#{1,6}) /, (m, h) => '#'.repeat(Math.min(6, h.length + n)) + ' '); }).join('\n');
+}
+function truncate(s, n) { return s.length > n ? s.slice(0, n) + `\n… (${(s.length - n).toLocaleString()}자 생략)` : s; }
+function xmlDoc(str) { return new DOMParser().parseFromString(str, 'application/xml'); }
+function first(el, ln) { return el ? el.getElementsByTagNameNS('*', ln)[0] || null : null; }
+function all(el, ln) { return el ? Array.from(el.getElementsByTagNameNS('*', ln)) : []; }
+function kids(el, ln) { return el ? Array.from(el.children).filter(c => c.localName === ln) : []; }
+function resolvePath(base, target) {
+  if (target.startsWith('/')) return target.slice(1);
+  const parts = (base + target).split('/'); const out = [];
+  for (const p of parts) { if (p === '..') out.pop(); else if (p !== '.' && p !== '') out.push(p); }
+  return out.join('/');
+}
+
+/* ---------- Turndown (HTML → Markdown) ---------- */
+let tdInstance;
+async function getTurndown() {
+  if (tdInstance) return tdInstance;
+  await loadScript(LIB.turndown); await loadScript(LIB.turndownGfm);
+  const td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*' });
+  const g = window.turndownPluginGfm; if (g) td.use([g.strikethrough, g.taskListItems, g.highlightedCodeBlock]);
+  td.remove(['script', 'style', 'noscript', 'iframe', 'svg', 'canvas', 'template', 'button', 'select', 'object', 'embed']);
+  // 머리글 행이 없는 표(지방의회 회의록 HTML 등)도 표로 변환: 첫 행을 머리글로 사용
+  td.addRule('anyTable', {
+    filter: n => n.nodeName === 'TABLE' && !n.querySelector('table'),
+    replacement: (c, n) => {
+      const rows = [];
+      for (const tr of n.querySelectorAll('tr')) {
+        const r = [];
+        for (const tdc of tr.children) { if (!/^T[DH]$/.test(tdc.nodeName)) continue; r.push(tdc.textContent.replace(/\s+/g, ' ').trim()); const cs = +tdc.getAttribute('colspan') || 1; for (let i = 1; i < cs; i++) r.push(''); }
+        rows.push(r);
+      }
+      if (rows.length === 1 || rows.every(r => r.length <= 1)) return '\n\n' + rows.map(r => r.join(' ')).filter(Boolean).join('\n\n') + '\n\n';
+      return '\n\n' + toMdTable(rows) + '\n\n';
+    }
+  });
+  td.addRule('img', {
+    filter: 'img',
+    replacement: (c, n) => { const alt = (n.getAttribute('alt') || '이미지').replace(/[\[\]]/g, ''); const src = n.getAttribute('src') || ''; return src && !src.startsWith('data:') ? `![${alt}](${src})` : `![${alt}]()`; }
+  });
+  return (tdInstance = td);
+}
+
+/* ---------- 실행 환경: Claude 비전 / 외부 모델 다운로드 / YouTube API ---------- */
+const env = { claude: false, sample: null, net: false, api: false };
+async function useCap(name) { try { return window.claude && typeof window.claude.use === 'function' ? await window.claude.use(name) : null; } catch (e) { return null; } }
+async function detectEnv() {
+  const netP = Promise.race([fetch(CDN + 'jszip@3.10.1/package.json', { cache: 'no-store' }).then(r => r.ok).catch(() => false), sleep(5000).then(() => false)]);
+  const apiP = Promise.race([fetch('api/youtube?ping=1', { cache: 'no-store' }).then(r => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false), sleep(5000).then(() => false)]);
+  const claudeP = (async () => { const s = await useCap('sample'); if (!s) return false; env.sample = s; const lim = await s.limits().catch(() => null); return !!(lim && lim.images); })();
+  [env.net, env.api, env.claude] = await Promise.all([netP, apiP, claudeP]);
+  setChip('#envClaude', env.claude, 'Claude 비전 사용 가능', 'Claude 비전 없음');
+  setChip('#envNet', env.net, '외부 모델 내려받기 가능', '외부 모델 차단됨');
+  setChip('#envApi', env.api, 'YouTube 자막 API 연결됨', 'YouTube 자막 API 없음');
+}
+function setChip(sel, on, a, b) { const el = $(sel); el.dataset.s = on ? 'on' : 'off'; el.lastChild.textContent = on ? a : b; el.title = on ? a : b; }
+
+async function claudeImage(blob, prompt) {
+  if (!env.claude || !env.sample) throw new Error('Claude 비전을 쓸 수 없는 환경입니다');
+  try { const r = await env.sample(prompt, { images: [blob], modelTier: 'default' }); return r.text.trim(); }
+  catch (e) { if (e && (e.code === 'not_granted' || e.code === 'images_unavailable')) env.claude = false; throw new Error('Claude 호출 실패: ' + (e && (e.message || e.code))); }
+}
+async function canvasToJpeg(canvas, q = 0.86) { return await new Promise(r => canvas.toBlob(r, 'image/jpeg', q)); }
+async function downsizeImage(file, maxSide = 1568) {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return { blob: await canvasToJpeg(c), width: bmp.width, height: bmp.height, canvas: c };
+}
+
+/* Tesseract (배포판) */
+const tessWorkers = {};
+async function tesseractOCR(image, langs, ctx) {
+  await loadScript(LIB.tesseract);
+  const key = langs || 'kor+eng';
+  if (!tessWorkers[key]) tessWorkers[key] = Tesseract.createWorker(key, 1, { logger: m => { if (m.status && ctx) ctx.progress(`OCR: ${m.status} ${m.progress ? Math.round(m.progress * 100) + '%' : ''}`); } });
+  const w = await tessWorkers[key];
+  const { data } = await w.recognize(image);
+  return (data.text || '').trim();
+}
+async function resolveOcrEngine(pref) {
+  if (pref === 'claude') return env.claude ? 'claude' : null;
+  if (pref === 'tesseract') return env.net ? 'tesseract' : null;
+  return env.claude ? 'claude' : env.net ? 'tesseract' : null;
+}
+
+/* transformers.js (Whisper, 이미지 캡션) — 배포판 */
+let tfModule; const pipes = {};
+async function getPipeline(task, model, ctx) {
+  const k = task + '|' + model;
+  if (!pipes[k]) pipes[k] = (async () => {
+    tfModule = tfModule || await import(LIB.transformers);
+    tfModule.env.allowLocalModels = false;
+    return tfModule.pipeline(task, model, { progress_callback: p => { if (p.status === 'progress' && ctx) ctx.progress(`모델 내려받는 중 ${p.file || ''} ${Math.round(p.progress || 0)}%`); } });
+  })().catch(e => { delete pipes[k]; throw e; });
+  return pipes[k];
+}
+
+/* ---------- 변환기 레지스트리 ---------- */
+const converters = [];
+function registerConverter(c) { converters.push(c); }
+function findConverter(name, type) { const e = extOf(name); return converters.find(c => c.exts.includes(e)) || converters.find(c => c.mimes && type && c.mimes.some(m => type.startsWith(m))) || null; }
+
+/* 1) PDF ------------------------------------------------------------------ */
+async function loadPdfjs() {
+  await loadScript(LIB.pdfWorker);   // pdfjsWorker 전역이 있으면 별도 Worker 없이 메인 스레드에서 동작
+  await loadScript(LIB.pdf);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfWorker;
+}
+function pdfLines(items) {
+  const it = [];
+  for (const i of items) {
+    if (!i.str || !i.str.trim() && !i.hasEOL) continue;
+    const t = i.transform; const size = Math.hypot(t[2], t[3]) || i.height || 10;
+    it.push({ x: t[4], y: t[5], w: i.width, size, str: i.str });
+  }
+  it.sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = [];
+  for (const i of it) {
+    const L = lines[lines.length - 1];
+    if (L && Math.abs(L.y - i.y) <= Math.max(2, Math.min(L.size, i.size) * 0.45)) L.items.push(i), L.size = Math.max(L.size, i.size);
+    else lines.push({ y: i.y, size: i.size, items: [i] });
+  }
+  for (const L of lines) {
+    L.items.sort((a, b) => a.x - b.x);
+    let s = '', prevEnd = null;
+    for (const i of L.items) {
+      if (prevEnd !== null && i.x - prevEnd > i.size * 0.22 && !/\s$/.test(s) && !/^\s/.test(i.str)) s += ' ';
+      s += i.str; prevEnd = i.x + i.w;
+    }
+    L.text = s.replace(/\s+/g, ' ').trim(); L.x = L.items[0].x;
+    let chars = 0, wsum = 0; for (const i of L.items) { chars += i.str.length; wsum += i.size * i.str.length; }
+    L.chars = chars; L.avgSize = chars ? wsum / chars : L.size;
+  }
+  return lines.filter(l => l.text);
+}
+function pdfLinesToMd(lines, body, opts) {
+  const blocks = []; let prev = null;
+  const isPageNo = t => /^[-–—\s]*\d{1,4}\s*[-–—\s]*$/.test(t) || /^\d+\s*\/\s*\d+$/.test(t) || /^-\s*\d+\s*-$/.test(t);
+  for (const L of lines) {
+    const t = L.text; if (isPageNo(t)) continue;
+    const ratio = L.avgSize / body;
+    let lvl = 0;
+    if (opts.headings && t.length <= 90) lvl = ratio >= 1.75 ? 1 : ratio >= 1.38 ? 2 : ratio >= 1.15 ? 3 : 0;
+    const bullet = /^[•●○◦▪■□◆◇▶►‣∙·\-–]\s*/.exec(t);
+    const numbered = /^(\d{1,2}[\.\)]|[가-하][\.\)]|\(\d{1,2}\)|\([가-하]\)|[①-⑳]|제\s?\d+\s?[조장절관])\s*/.test(t);
+    const gap = prev ? prev.y - L.y : 0;
+    const bigGap = prev && gap > prev.avgSize * 1.75;
+    const last = blocks[blocks.length - 1];
+    if (lvl) {
+      if (last && last.type === 'h' && last.lvl === lvl && !bigGap) last.text += ' ' + t;
+      else blocks.push({ type: 'h', lvl, text: t });
+    } else if (bullet) blocks.push({ type: 'li', text: t.slice(bullet[0].length), x: L.x });
+    else if (numbered) blocks.push({ type: 'p', text: t });
+    else if (last && (last.type === 'p' || (last.type === 'li' && L.x > last.x + L.avgSize * 0.5)) && !bigGap && prev && Math.abs(prev.avgSize - L.avgSize) < body * 0.15) {
+      last.text = /[A-Za-z]-$/.test(last.text) ? last.text.slice(0, -1) + t : last.text + ' ' + t;
+    } else blocks.push({ type: 'p', text: t });
+    prev = L;
+  }
+  let md = '';
+  blocks.forEach((b, i) => {
+    const nx = blocks[i + 1];
+    if (b.type === 'h') md += '#'.repeat(b.lvl) + ' ' + b.text + '\n\n';
+    else if (b.type === 'li') md += '- ' + b.text + (nx && nx.type === 'li' ? '\n' : '\n\n');
+    else md += b.text + '\n\n';
+  });
+  return md.trim();
+}
+const OCR_PROMPT = '첨부 이미지는 문서의 한 페이지입니다. 보이는 모든 글자를 빠짐없이 Markdown으로 옮겨 적으세요. 제목은 #, 목록은 -, 표는 Markdown 표로 쓰고, 읽는 순서를 지키세요. 설명·머리말·코드블록 없이 결과만 출력하세요.';
+registerConverter({
+  id: 'pdf', label: 'PDF', exts: ['pdf'], mimes: ['application/pdf'],
+  async convert(file, ctx) {
+    await loadPdfjs();
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: LIB.pdfCmaps, cMapPacked: true, standardFontDataUrl: LIB.pdfFonts, isEvalSupported: false }).promise;
+    const n = pdf.numPages; const pages = [];
+    const sizeHist = new Map();
+    for (let p = 1; p <= n; p++) {
+      ctx.progress(`텍스트 추출 ${p}/${n}쪽`);
+      const page = await pdf.getPage(p);
+      const lines = pdfLines((await page.getTextContent()).items);
+      let chars = 0;
+      for (const L of lines) { chars += L.chars; const k = Math.round(L.avgSize * 2) / 2; sizeHist.set(k, (sizeHist.get(k) || 0) + L.chars); }
+      pages.push({ page, lines, chars });
+    }
+    let body = 10, best = -1; for (const [k, v] of sizeHist) if (v > best) best = v, body = k;
+    const mode = ctx.opts.ocr; const engine = mode === 'off' ? null : await resolveOcrEngine(ctx.opts.ocrEngine);
+    const out = []; let ocrPages = [], skipped = [];
+    for (let i = 0; i < pages.length; i++) {
+      const pg = pages[i]; const needOcr = mode === 'all' || (mode === 'auto' && pg.chars < 40);
+      let md = '';
+      if (needOcr && engine) {
+        ctx.progress(`OCR ${i + 1}/${n}쪽 (${engine === 'claude' ? 'Claude 비전' : 'Tesseract'})`);
+        try {
+          const vp0 = pg.page.getViewport({ scale: 1 });
+          const scale = engine === 'claude' ? Math.min(2.5, 1568 / Math.max(vp0.width, vp0.height)) : 2;
+          const vp = pg.page.getViewport({ scale }); const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+          await pg.page.render({ canvasContext: g, viewport: vp }).promise;
+          md = engine === 'claude' ? await claudeImage(await canvasToJpeg(c), OCR_PROMPT) : await tesseractOCR(c, ctx.opts.langs, ctx);
+          ocrPages.push(i + 1);
+        } catch (e) { ctx.note(`${i + 1}쪽 OCR 실패: ${e.message}`); md = pdfLinesToMd(pg.lines, body, ctx.opts); }
+      } else {
+        if (needOcr && !engine && pg.chars < 40) skipped.push(i + 1);
+        md = pdfLinesToMd(pg.lines, body, ctx.opts);
+      }
+      out.push(md);
+    }
+    if (ocrPages.length) ctx.note(`OCR로 읽은 쪽: ${ocrPages.length > 12 ? ocrPages.length + '쪽' : ocrPages.join(', ')}`);
+    if (skipped.length) ctx.note(`글자가 거의 없는 쪽(${skipped.length > 12 ? skipped.length + '쪽' : skipped.join(', ')})이 있지만 사용할 OCR 엔진이 없어 건너뛰었습니다.`);
+    return { markdown: out.filter(Boolean).join(ctx.opts.pageBreak ? '\n\n---\n\n' : '\n\n') };
+  }
+});
+
+/* 2) Word (.docx) --------------------------------------------------------- */
+registerConverter({
+  id: 'docx', label: 'Word', exts: ['docx'],
+  async convert(file, ctx) {
+    await loadScript(LIB.mammoth); const td = await getTurndown();
+    ctx.progress('Word 문서 읽는 중');
+    const styleMap = ["p[style-name='제목 1'] => h1:fresh", "p[style-name='제목 2'] => h2:fresh", "p[style-name='제목 3'] => h3:fresh", "p[style-name='제목'] => h1:fresh", "p[style-name='Title'] => h1:fresh", "p[style-name='부제'] => h2:fresh"];
+    const r = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, { styleMap, convertImage: mammoth.images.imgElement(img => Promise.resolve({ src: '', alt: img.altText || '이미지' })) });
+    const warn = r.messages.filter(m => m.type === 'warning').length; if (warn) ctx.note(`Word 변환 경고 ${warn}건 (지원하지 않는 서식은 생략됨)`);
+    return { markdown: td.turndown(r.value || '') };
+  }
+});
+
+/* 3) PowerPoint (.pptx) --------------------------------------------------- */
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+async function relsOf(zip, partPath) {
+  const dir = partPath.replace(/[^/]+$/, ''); const f = zip.file(dir + '_rels/' + partPath.split('/').pop() + '.rels');
+  const map = {}; if (!f) return map;
+  for (const r of all(xmlDoc(await f.async('string')), 'Relationship')) map[r.getAttribute('Id')] = { type: r.getAttribute('Type') || '', target: r.getAttribute('TargetMode') === 'External' ? r.getAttribute('Target') : resolvePath(dir, r.getAttribute('Target')) };
+  return map;
+}
+function pptParaText(p) {
+  let s = '';
+  for (const n of p.children) { if (n.localName === 'r' || n.localName === 'fld') s += (first(n, 't') || {}).textContent || ''; else if (n.localName === 'br') s += ' '; }
+  return s.replace(/\s+/g, ' ').trim();
+}
+function pptTable(tbl) {
+  const rows = kids(tbl, 'tr').map(tr => kids(tr, 'tc').map(tc => (tc.getAttribute('hMerge') || tc.getAttribute('vMerge')) ? '' : all(tc, 'p').map(pptParaText).filter(Boolean).join(' ')));
+  return toMdTable(rows);
+}
+function pptPos(el) { const off = first(el, 'off'); return off ? { x: +off.getAttribute('x') || 0, y: +off.getAttribute('y') || 0 } : { x: 0, y: 0 }; }
+function pptCollect(tree, out) {
+  for (const ch of tree.children) {
+    const ln = ch.localName;
+    if (ln === 'grpSp') pptCollect(ch, out);
+    else if (ln === 'sp') {
+      const ph = first(first(ch, 'nvSpPr'), 'ph'); const type = ph ? (ph.getAttribute('type') || 'body') : null;
+      const body = first(ch, 'txBody'); if (!body) continue;
+      const paras = kids(body, 'p').map(p => ({ text: pptParaText(p), lvl: +((first(p, 'pPr') || { getAttribute: () => 0 }).getAttribute('lvl') || 0) })).filter(p => p.text);
+      if (!paras.length) continue;
+      out.push({ kind: (type === 'title' || type === 'ctrTitle') ? 'title' : type === 'subTitle' ? 'sub' : 'text', paras, ...pptPos(ch), ph: !!ph });
+    } else if (ln === 'graphicFrame') {
+      const tbl = first(ch, 'tbl'); const name = (first(ch, 'cNvPr') || { getAttribute: () => '' }).getAttribute('name');
+      if (tbl) out.push({ kind: 'table', md: pptTable(tbl), ...pptPos(ch) });
+      else if (first(ch, 'chart')) out.push({ kind: 'raw', md: `*(차트: ${name || '이름 없음'})*`, ...pptPos(ch) });
+    } else if (ln === 'pic') {
+      const nv = first(ch, 'cNvPr'); const alt = nv ? (nv.getAttribute('descr') || nv.getAttribute('name') || '그림') : '그림';
+      out.push({ kind: 'raw', md: `![${alt.replace(/[\[\]]/g, '')}]()`, ...pptPos(ch) });
+    }
+  }
+}
+registerConverter({
+  id: 'pptx', label: 'PowerPoint', exts: ['pptx'],
+  async convert(file, ctx) {
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const presF = zip.file('ppt/presentation.xml'); if (!presF) throw new Error('PowerPoint(.pptx) 구조가 아닙니다');
+    const pres = xmlDoc(await presF.async('string')); const rels = await relsOf(zip, 'ppt/presentation.xml');
+    let slidePaths = all(pres, 'sldId').map(s => rels[s.getAttributeNS(R_NS, 'id') || s.getAttribute('r:id')]).filter(Boolean).map(r => r.target);
+    if (!slidePaths.length) slidePaths = Object.keys(zip.files).filter(p => /^ppt\/slides\/slide\d+\.xml$/.test(p)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+    const out = [];
+    for (let i = 0; i < slidePaths.length; i++) {
+      ctx.progress(`슬라이드 ${i + 1}/${slidePaths.length}`);
+      const sf = zip.file(slidePaths[i]); if (!sf) continue;
+      const doc = xmlDoc(await sf.async('string'));
+      if ((doc.documentElement.getAttribute('show') || '') === '0') { /* 숨김 슬라이드도 포함 */ }
+      const blocks = []; pptCollect(first(doc, 'spTree'), blocks);
+      const titleB = blocks.find(b => b.kind === 'title');
+      const rest = blocks.filter(b => b !== titleB).sort((a, b) => (a.y - b.y) || (a.x - b.x));
+      let md = `## 슬라이드 ${i + 1}` + (titleB ? `: ${titleB.paras.map(p => p.text).join(' ')}` : '') + '\n\n';
+      for (const b of rest) {
+        if (b.kind === 'table' || b.kind === 'raw') md += b.md + '\n\n';
+        else if (b.kind === 'sub') md += '**' + b.paras.map(p => p.text).join(' ') + '**\n\n';
+        else if (b.paras.length > 1 || b.ph) md += b.paras.map(p => '  '.repeat(Math.min(b.paras.length > 1 || b.ph ? p.lvl : 0, 5)) + '- ' + p.text).join('\n') + '\n\n';
+        else md += b.paras[0].text + '\n\n';
+      }
+      const srels = await relsOf(zip, slidePaths[i]);
+      const nRel = Object.values(srels).find(r => r.type.endsWith('/notesSlide'));
+      if (nRel && zip.file(nRel.target)) {
+        const nd = xmlDoc(await zip.file(nRel.target).async('string'));
+        const txt = all(nd, 'sp').filter(sp => { const ph = first(sp, 'ph'); return ph && ph.getAttribute('type') === 'body'; }).flatMap(sp => all(sp, 'p').map(pptParaText)).filter(Boolean);
+        if (txt.length) md += '> **발표자 노트**\n' + txt.map(t => '> ' + t).join('\n>\n') + '\n\n';
+      }
+      out.push(md.trim());
+    }
+    return { markdown: `# ${baseName(file.name)}\n\n` + out.join('\n\n---\n\n') };
+  }
+});
+
+/* 4) Excel (.xlsx .xls .ods) --------------------------------------------- */
+registerConverter({
+  id: 'xlsx', label: 'Excel', exts: ['xlsx', 'xlsm', 'xls', 'ods'],
+  async convert(file, ctx) {
+    await loadScript(LIB.xlsx);
+    ctx.progress('통합문서 읽는 중');
+    const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellDates: true, codepage: 949 });
+    const parts = [`# ${baseName(file.name)}`];
+    wb.SheetNames.forEach((name, i) => {
+      const ws = wb.Sheets[name];
+      let rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false });
+      let w = 0; for (const r of rows) for (let j = r.length - 1; j >= 0; j--) if (String(r[j]).trim() !== '') { w = Math.max(w, j + 1); break; }
+      rows = rows.map(r => r.slice(0, w));
+      const hidden = wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i] && wb.Workbook.Sheets[i].Hidden;
+      parts.push(`## ${name}${hidden ? ' (숨김 시트)' : ''}`);
+      parts.push(rows.length ? toMdTable(limitRows(rows, ctx, `시트 '${name}'`)) : '*(빈 시트)*');
+    });
+    return { markdown: parts.join('\n\n') };
+  }
+});
+
+/* 5) CSV / TSV ------------------------------------------------------------ */
+registerConverter({
+  id: 'csv', label: 'CSV', exts: ['csv', 'tsv', 'tab'],
+  async convert(file, ctx) {
+    await loadScript(LIB.papa);
+    const text = decodeText(await file.arrayBuffer());
+    const r = Papa.parse(text, { skipEmptyLines: 'greedy', delimiter: extOf(file.name) === 'csv' ? '' : '\t' });
+    if (r.errors.length) ctx.note(`CSV 구문 경고 ${r.errors.length}건 (첫 오류: ${r.errors[0].message}, ${r.errors[0].row ?? '?'}행)`);
+    return { markdown: `# ${baseName(file.name)}\n\n` + (toMdTable(limitRows(r.data, ctx, 'CSV')) || '*(빈 파일)*') };
+  }
+});
+
+/* 6) JSON ----------------------------------------------------------------- */
+function findRecordArray(data) {
+  let best = null;
+  (function walk(v, path, depth) {
+    if (depth > 12 || v === null || typeof v !== 'object') return;
+    if (Array.isArray(v)) {
+      const objs = v.filter(x => x && typeof x === 'object' && !Array.isArray(x)).length;
+      if (objs && objs >= v.length * 0.8 && (!best || v.length > best.value.length)) best = { path: path || '(최상위)', value: v };
+      v.slice(0, 3).forEach((x, i) => walk(x, path + '[' + i + ']', depth + 1));
+    } else for (const k of Object.keys(v)) walk(v[k], path ? path + '.' + k : k, depth + 1);
+  })(data, '', 0);
+  return best;
+}
+function scalarLeaves(data, skip, limit = 24) {
+  const out = [];
+  (function walk(v, path) {
+    if (out.length >= limit || v === skip) return;
+    if (v === null || typeof v !== 'object') { out.push([path || '값', v === null ? 'null' : String(v)]); return; }
+    if (Array.isArray(v)) { if (v.length && v.every(x => x === null || typeof x !== 'object')) out.push([path, v.join(', ')]); return; }
+    for (const k of Object.keys(v)) walk(v[k], path ? path + '.' + k : k);
+  })(data, '');
+  return out;
+}
+function recordsToRows(arr) {
+  const keys = []; const seen = new Set();
+  for (const o of arr) if (o && typeof o === 'object') for (const k of Object.keys(o)) if (!seen.has(k) && keys.length < 60) seen.add(k), keys.push(k);
+  return [keys, ...arr.map(o => keys.map(k => { const v = o ? o[k] : ''; return v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : v; }))];
+}
+registerConverter({
+  id: 'json', label: 'JSON', exts: ['json', 'geojson', 'ndjson', 'jsonl'],
+  async convert(file, ctx) {
+    const text = decodeText(await file.arrayBuffer()).trim();
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) { try { data = text.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l)); } catch (e2) { throw new Error('JSON 구문 오류: ' + e.message); } }
+    let md = `# ${baseName(file.name)}\n\n`;
+    const rec = findRecordArray(data);
+    const leaves = scalarLeaves(data, rec ? rec.value : undefined);
+    if (leaves.length) md += '## 요약 정보\n\n' + kvTable(leaves) + '\n\n';
+    if (rec) md += `## 데이터 (${rec.path}, ${rec.value.length.toLocaleString()}건)\n\n` + toMdTable(limitRows(recordsToRows(rec.value), ctx, 'JSON 표')) + '\n\n';
+    if (ctx.opts.raw || !rec) md += '## 원본 JSON\n\n```json\n' + truncate(JSON.stringify(data, null, 2), 60000) + '\n```\n';
+    return { markdown: md };
+  }
+});
+
+/* 7) XML (공공데이터 OpenAPI 응답, RSS 등) -------------------------------- */
+function xmlIsLeaf(el) { return el.children.length === 0; }
+function xmlRecordGroup(root) {
+  let best = null;
+  const visit = el => {
+    const groups = {};
+    for (const c of el.children) (groups[c.localName] = groups[c.localName] || []).push(c);
+    for (const [name, list] of Object.entries(groups)) {
+      if (list.length >= 2 || (list.length === 1 && el.children.length === 1 && Array.from(list[0].children).length > 1 && Array.from(list[0].children).every(xmlIsLeaf))) {
+        const ok = list.every(r => Array.from(r.children).every(xmlIsLeaf) && (r.children.length > 0 || r.attributes.length > 0));
+        if (ok && (!best || list.length > best.list.length)) best = { name, list, parent: el };
+      }
+    }
+    for (const c of el.children) visit(c);
+  };
+  visit(root);
+  return best;
+}
+function xmlPretty(doc) {
+  const ser = new XMLSerializer().serializeToString(doc);
+  let out = '', ind = 0;
+  ser.replace(/>\s*</g, '><').split(/(?=<)|(?<=>)/).forEach(tok => {
+    if (!tok.trim()) return;
+    if (/^<\//.test(tok)) { ind--; out += '  '.repeat(Math.max(ind, 0)) + tok + '\n'; }
+    else if (/^<[^!?][^>]*[^\/]>$/.test(tok) || /^<\w>$/.test(tok)) { out += '  '.repeat(ind) + tok; ind++; out += '\n'; }
+    else out += '  '.repeat(Math.max(ind, 0)) + tok + '\n';
+  });
+  return out.replace(/(<([\w:.-]+)[^>]*>)\n\s*([^<\n]+)\n\s*(<\/\2>)/g, '$1$3$4');
+}
+registerConverter({
+  id: 'xml', label: 'XML', exts: ['xml', 'rss', 'atom', 'kml', 'gpx'],
+  async convert(file, ctx) {
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    const doc = xmlDoc(decodeText(u8, sniffCharset(u8)));
+    const err = doc.getElementsByTagName('parsererror')[0]; if (err) throw new Error('XML 구문 오류: ' + err.textContent.slice(0, 160));
+    let md = `# ${baseName(file.name)}\n\n`;
+    const g = xmlRecordGroup(doc.documentElement);
+    const inGroup = el => g && g.list.some(r => r === el || r.contains(el));
+    const leaves = Array.from(doc.getElementsByTagName('*')).filter(e => xmlIsLeaf(e) && !inGroup(e) && e.textContent.trim()).slice(0, 24)
+      .map(e => { const path = []; let p = e; while (p && p.nodeType === 1 && path.length < 4) { path.unshift(p.localName); p = p.parentElement; } return [path.join('.'), e.textContent.trim()]; });
+    if (leaves.length) md += '## 요약 정보\n\n' + kvTable(leaves) + '\n\n';
+    if (g) {
+      const keys = []; const seen = new Set();
+      for (const r of g.list) { for (const a of r.attributes) if (!seen.has('@' + a.name)) seen.add('@' + a.name), keys.push('@' + a.name); for (const c of r.children) if (!seen.has(c.localName)) seen.add(c.localName), keys.push(c.localName); }
+      const rows = [keys, ...g.list.map(r => keys.map(k => k[0] === '@' ? r.getAttribute(k.slice(1)) || '' : (kids(r, k)[0] || { textContent: '' }).textContent.trim()))];
+      md += `## 데이터 (<${g.name}> ${g.list.length.toLocaleString()}건)\n\n` + toMdTable(limitRows(rows, ctx, 'XML 표')) + '\n\n';
+    }
+    if (ctx.opts.raw || !g) md += '## 원본 XML\n\n```xml\n' + truncate(xmlPretty(doc), 60000) + '\n```\n';
+    return { markdown: md };
+  }
+});
+
+/* 8) HTML ----------------------------------------------------------------- */
+registerConverter({
+  id: 'html', label: 'HTML', exts: ['html', 'htm', 'xhtml', 'mhtml'],
+  async convert(file, ctx) {
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    const doc = new DOMParser().parseFromString(decodeText(u8, sniffCharset(u8)), 'text/html');
+    const td = await getTurndown();
+    const title = (doc.querySelector('title') || {}).textContent;
+    let root = doc.body || doc.documentElement;
+    if (ctx.opts.mainOnly) {
+      root = doc.querySelector('main, article, [role="main"], #content, #contents, .content, .contents') || root;
+      root.querySelectorAll('nav, aside, footer, header, [role="navigation"], .skip, .gnb, .lnb, .snb').forEach(e => { if (e !== root) e.remove(); });
+    }
+    let md = td.turndown(root);
+    if (title && title.trim() && !md.startsWith('# ')) md = `# ${title.trim()}\n\n` + md;
+    return { markdown: md };
+  }
+});
+
+/* 9) 텍스트 (.txt .md) ---------------------------------------------------- */
+registerConverter({
+  id: 'text', label: '텍스트', exts: ['txt', 'md', 'markdown', 'log', 'text'],
+  async convert(file) { return { markdown: decodeText(await file.arrayBuffer()) }; }
+});
+
+/* 10) 이미지 (EXIF + 캡션) ------------------------------------------------ */
+const EXIF_MAIN = [['Make', '제조사'], ['Model', '기종'], ['LensModel', '렌즈'], ['DateTimeOriginal', '촬영 일시'], ['ExposureTime', '노출 시간'], ['FNumber', '조리개'], ['ISO', 'ISO'], ['FocalLength', '초점 거리'], ['FocalLengthIn35mmFormat', '35mm 환산'], ['Flash', '플래시'], ['WhiteBalance', '화이트밸런스'], ['Orientation', '방향'], ['Software', '소프트웨어'], ['Artist', '작성자'], ['Copyright', '저작권'], ['ImageDescription', '설명'], ['latitude', '위도'], ['longitude', '경도'], ['GPSAltitude', '고도(m)']];
+function fmtExif(k, v) {
+  if (v instanceof Date) return v.toLocaleString('ko-KR');
+  if (k === 'ExposureTime' && v < 1) return '1/' + Math.round(1 / v) + '초';
+  if (k === 'ExposureTime') return v + '초';
+  if (k === 'FNumber') return 'f/' + v;
+  if (/FocalLength/.test(k)) return v + 'mm';
+  if ((k === 'latitude' || k === 'longitude') && typeof v === 'number') return v.toFixed(6);
+  if (typeof v === 'number' && !Number.isInteger(v)) return +v.toFixed(4);
+  return Array.isArray(v) ? v.join(', ') : String(v);
+}
+const CAPTION_PROMPT = name => `첨부한 이미지(${name})를 Markdown 문서에 넣을 수 있게 정리하세요. 아래 형식만 출력하고 다른 말은 쓰지 마세요.\n\n### 설명\n(이미지 내용을 한국어 2~4문장으로)\n\n### 이미지 속 텍스트\n(보이는 글자를 줄바꿈을 살려 그대로 옮겨 적기. 표는 Markdown 표로. 글자가 없으면 '없음')`;
+registerConverter({
+  id: 'image', label: '이미지', exts: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif'], mimes: ['image/'],
+  async convert(file, ctx) {
+    await loadScript(LIB.exifr);
+    ctx.progress('메타데이터 읽는 중');
+    let meta = {};
+    try { meta = await exifr.parse(file, { tiff: true, exif: true, gps: true, iptc: true, xmp: true, icc: false, mergeOutput: true }) || {}; }
+    catch (e) { ctx.note('EXIF를 읽지 못했습니다: ' + e.message); }
+    let img = null; try { img = await downsizeImage(file); } catch (e) { ctx.note('이 브라우저에서 이미지를 그릴 수 없어 크기·캡션을 생략했습니다 (HEIC/TIFF 등).'); }
+    let md = `# ${file.name}\n\n![${baseName(file.name)}](${encodeURI(file.name.split('/').pop())})\n\n`;
+    if (ctx.opts.caption && img) {
+      try {
+        if (env.claude) { ctx.progress('Claude 비전으로 설명 생성 중'); md += (await claudeImage(img.blob, CAPTION_PROMPT(file.name))) + '\n\n'; }
+        else if (env.net) {
+          ctx.progress('캡션 모델 준비 중');
+          const cap = await getPipeline('image-to-text', 'Xenova/vit-gpt2-image-captioning', ctx);
+          const url = URL.createObjectURL(img.blob); const r = await cap(url); URL.revokeObjectURL(url);
+          md += '### 설명 (자동 캡션, 영어)\n\n' + (r[0] && r[0].generated_text || '').trim() + '\n\n';
+          if (ctx.opts.ocr !== 'off') { const t = await tesseractOCR(img.canvas, ctx.opts.langs, ctx); md += '### 이미지 속 텍스트\n\n' + (t || '없음') + '\n\n'; }
+        } else ctx.note('캡션을 만들 수 있는 엔진이 없어 메타데이터만 넣었습니다.');
+      } catch (e) { ctx.note('캡션 생성 실패: ' + e.message); }
+    }
+    const basic = [['파일명', file.name], ['형식', file.type || extOf(file.name).toUpperCase()], ['파일 크기', fmtBytes(file.size)], ['해상도', img ? `${img.width} × ${img.height} px` : (meta.ExifImageWidth ? `${meta.ExifImageWidth} × ${meta.ExifImageHeight} px` : '')]];
+    for (const [k, label] of EXIF_MAIN) if (meta[k] !== undefined) basic.push([label, fmtExif(k, meta[k])]);
+    md += '### 메타데이터\n\n' + kvTable(basic) + '\n\n';
+    if (typeof meta.latitude === 'number') md += `위치: [OpenStreetMap에서 보기](https://www.openstreetmap.org/?mlat=${meta.latitude.toFixed(6)}&mlon=${meta.longitude.toFixed(6)}#map=16/${meta.latitude.toFixed(5)}/${meta.longitude.toFixed(5)})\n\n`;
+    if (ctx.opts.fullExif) {
+      const rest = Object.entries(meta).filter(([k, v]) => v !== null && (typeof v !== 'object' || v instanceof Date || (Array.isArray(v) && v.length < 12 && v.every(x => typeof x !== 'object'))));
+      if (rest.length) md += '### 전체 EXIF 태그\n\n' + toMdTable([['태그', '값'], ...rest.map(([k, v]) => [k, fmtExif(k, v)])]) + '\n\n';
+    }
+    return { markdown: md };
+  }
+});
+
+/* 11) 오디오 (태그 + 받아쓰기) -------------------------------------------- */
+function readTags(file) {
+  return new Promise(res => { try { jsmediatags.read(file, { onSuccess: t => res(t.tags || {}), onError: () => res({}) }); } catch (e) { res({}); } });
+}
+function mediaDuration(file) {
+  return new Promise(res => {
+    const a = document.createElement('audio'); const url = URL.createObjectURL(file); const done = v => { URL.revokeObjectURL(url); res(v); };
+    a.preload = 'metadata'; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(NaN); setTimeout(() => done(NaN), 4000); a.src = url;
+  });
+}
+async function decode16k(file) {
+  const AC = window.AudioContext || window.webkitAudioContext; const ac = new AC({ sampleRate: 16000 });
+  const buf = await ac.decodeAudioData(await file.arrayBuffer()); ac.close && ac.close();
+  if (buf.numberOfChannels === 1) return { data: buf.getChannelData(0), duration: buf.duration };
+  const a = buf.getChannelData(0), b = buf.getChannelData(1), m = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) m[i] = (a[i] + b[i]) / 2;
+  return { data: m, duration: buf.duration };
+}
+registerConverter({
+  id: 'audio', label: '오디오', exts: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'weba', 'wma'], mimes: ['audio/'],
+  async convert(file, ctx) {
+    ctx.progress('오디오 태그 읽는 중');
+    let tags = {}; try { await loadScript(LIB.mediatags); tags = await readTags(file); } catch (e) { ctx.note('오디오 태그를 읽지 못했습니다.'); }
+    let duration = await mediaDuration(file);
+    let transcript = '';
+    if (ctx.opts.transcribe) {
+      if (!env.net) ctx.note('이 환경에서는 음성 인식 모델(Whisper)을 내려받을 수 없어 받아쓰기를 건너뛰었습니다. 배포판에서 실행하세요.');
+      else try {
+        ctx.progress('오디오 디코딩 중');
+        const audio = await decode16k(file); if (!isFinite(duration)) duration = audio.duration;
+        const asr = await getPipeline('automatic-speech-recognition', ctx.opts.whisper, ctx);
+        ctx.progress(`받아쓰는 중 (${fmtTime(audio.duration)} 분량, 시간이 걸립니다)`);
+        const r = await asr(audio.data, { language: ctx.opts.speechLang, task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: true });
+        transcript = r.chunks && r.chunks.length ? r.chunks.map(c => `**[${fmtTime(c.timestamp[0])}]** ${c.text.trim()}`).join('\n\n') : (r.text || '').trim();
+      } catch (e) { ctx.note('받아쓰기 실패: ' + e.message); }
+    }
+    const t = tags; const pic = t.picture ? `있음 (${t.picture.format})` : '';
+    const lyr = t.lyrics && (t.lyrics.lyrics || t.lyrics);
+    let md = `# ${t.title || baseName(file.name)}\n\n### 메타데이터\n\n` + kvTable([['파일명', file.name], ['형식', file.type || extOf(file.name).toUpperCase()], ['파일 크기', fmtBytes(file.size)], ['재생 시간', fmtTime(duration)], ['제목', t.title], ['아티스트', t.artist], ['앨범', t.album], ['연도', t.year], ['장르', t.genre], ['트랙', t.track], ['코멘트', t.comment && (t.comment.text || t.comment)], ['앨범 아트', pic]]) + '\n\n';
+    if (typeof lyr === 'string' && lyr.trim()) md += '### 가사(태그)\n\n' + lyr.trim() + '\n\n';
+    if (transcript) md += '### 받아쓰기\n\n' + transcript + '\n';
+    return { markdown: md };
+  }
+});
+
+/* 12) EPUB ---------------------------------------------------------------- */
+registerConverter({
+  id: 'epub', label: 'EPUB', exts: ['epub'],
+  async convert(file, ctx) {
+    const zip = await JSZip.loadAsync(await file.arrayBuffer()); const td = await getTurndown();
+    const cf = zip.file('META-INF/container.xml'); if (!cf) throw new Error('EPUB 구조가 아닙니다 (container.xml 없음)');
+    const opfPath = first(xmlDoc(await cf.async('string')), 'rootfile').getAttribute('full-path');
+    const opf = xmlDoc(await zip.file(opfPath).async('string')); const base = opfPath.includes('/') ? opfPath.replace(/[^/]+$/, '') : '';
+    const md1 = n => (first(opf, n) || {}).textContent || '';
+    const manifest = {}; for (const it of all(opf, 'item')) manifest[it.getAttribute('id')] = it.getAttribute('href');
+    const spine = all(opf, 'itemref').map(r => manifest[r.getAttribute('idref')]).filter(Boolean);
+    let md = `# ${md1('title') || baseName(file.name)}\n\n` + kvTable([['저자', md1('creator')], ['출판사', md1('publisher')], ['언어', md1('language')], ['발행일', md1('date')], ['식별자', md1('identifier')]]) + '\n\n';
+    const chapters = [];
+    for (let i = 0; i < spine.length; i++) {
+      ctx.progress(`본문 ${i + 1}/${spine.length}`);
+      const f = zip.file(resolvePath(base, decodeURIComponent(spine[i].split('#')[0]))); if (!f) continue;
+      const u8 = await f.async('uint8array');
+      const doc = new DOMParser().parseFromString(decodeText(u8, sniffCharset(u8)), 'text/html');
+      const c = td.turndown(doc.body || doc.documentElement).trim(); if (c) chapters.push(c);
+    }
+    const d = md1('description'); if (d) md += '> ' + d.replace(/<[^>]+>/g, '').trim() + '\n\n';
+    return { markdown: md + chapters.join('\n\n---\n\n') };
+  }
+});
+
+/* 13) ZIP (안의 파일을 하나씩 변환) ---------------------------------------- */
+registerConverter({
+  id: 'zip', label: 'ZIP', exts: ['zip'],
+  async convert(file, ctx) {
+    const zip = await JSZip.loadAsync(await file.arrayBuffer(), { decodeFileName: b => { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('euc-kr').decode(b); } } });
+    const entries = Object.values(zip.files).filter(e => !e.dir && !/(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)/.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const parts = [`# ${file.name}`, `압축 안 파일 ${entries.length}개`];
+    const skipped = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!findConverter(e.name, '') || (extOf(e.name) === 'zip' && ctx.depth >= 2)) { skipped.push(e.name); continue; }
+      ctx.progress(`압축 안 파일 ${i + 1}/${entries.length}: ${e.name}`);
+      const child = new File([await e.async('blob')], e.name, { type: '' });
+      try { const md = await ctx.convertChild(child); parts.push(`## ${e.name}\n\n` + shiftHeadings(md, 2)); }
+      catch (err) { parts.push(`## ${e.name}\n\n*(변환 실패: ${err.message})*`); }
+    }
+    if (skipped.length) parts.push('## 건너뛴 파일\n\n' + skipped.map(s => '- ' + s).join('\n'));
+    return { markdown: parts.join('\n\n') };
+  }
+});
+
+/* 14) YouTube URL ---------------------------------------------------------- */
+function youtubeId(s) {
+  s = (s || '').trim(); if (/^[\w-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(s); const h = u.hostname.replace(/^www\.|^m\./, '');
+    if (h === 'youtu.be') return u.pathname.slice(1, 12);
+    if (/youtube(-nocookie)?\.com$/.test(h)) { if (u.searchParams.get('v')) return u.searchParams.get('v').slice(0, 11); const m = u.pathname.match(/\/(shorts|embed|live|v)\/([\w-]{11})/); if (m) return m[2]; }
+  } catch (e) { }
+  return null;
+}
+registerConverter({
+  id: 'youtube', label: 'YouTube', exts: [],
+  async convert(src, ctx) {
+    const id = src.ytId; const url = `https://www.youtube.com/watch?v=${id}`;
+    let info = null;
+    if (env.api) {
+      ctx.progress('자막 가져오는 중');
+      try { const r = await fetch(`api/youtube?id=${id}&lang=${ctx.opts.speechLang === 'english' ? 'en' : ctx.opts.speechLang === 'japanese' ? 'ja' : 'ko'}`); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); info = j; }
+      catch (e) { ctx.note('자막 API 오류: ' + e.message); }
+    } else ctx.note('YouTube 자막은 서버 함수(api/youtube)가 있는 배포판에서만 가져올 수 있습니다. 이 환경에서는 링크 정보만 넣었습니다.');
+    if (!info && env.net) { try { const r = await fetch('https://noembed.com/embed?url=' + encodeURIComponent(url)); const j = await r.json(); if (j.title) info = { title: j.title, author: j.author_name, authorUrl: j.author_url }; } catch (e) { } }
+    info = info || {};
+    let md = `# ${info.title || 'YouTube 영상 ' + id}\n\n` + kvTable([['채널', info.author], ['게시일', info.publishDate], ['길이', info.lengthSeconds ? fmtTime(+info.lengthSeconds) : ''], ['조회수', info.viewCount ? (+info.viewCount).toLocaleString() + '회' : ''], ['주소', url], ['썸네일', `https://i.ytimg.com/vi/${id}/hqdefault.jpg`], ['자막', info.language ? `${info.languageName || info.language}${info.isAuto ? ' (자동 생성)' : ''}` : '']]) + '\n\n';
+    if (info.description) md += '## 영상 설명\n\n' + info.description.trim() + '\n\n';
+    if (info.segments && info.segments.length) {
+      md += '## 자막\n\n'; let para = [], start = null;
+      const flush = () => { if (para.length) md += `[**${fmtTime(Math.floor(start))}**](https://youtu.be/${id}?t=${Math.floor(start)}) ${para.join(' ')}\n\n`; para = []; start = null; };
+      for (const s of info.segments) { if (start !== null && s.start - start >= 30) flush(); if (start === null) start = s.start; para.push(s.text.replace(/\s+/g, ' ').trim()); }
+      flush();
+    } else if (env.api && info.title) ctx.note('이 영상에는 가져올 수 있는 자막이 없습니다.');
+    return { markdown: md };
+  }
+});
+
+/* ---------- 대기열 / 실행 ---------- */
+const queue = []; let selectedId = null; let busy = false; let seq = 0; let view = 'render';
+function readOpts() {
+  return {
+    headings: $('#optHeadings').checked, pageBreak: $('#optPageBreak').checked,
+    ocr: $('#optOcr').value, ocrEngine: $('#optOcrEngine').value,
+    langs: Array.from(document.querySelectorAll('.optLang:checked')).map(x => x.value).join('+') || 'eng',
+    caption: $('#optCaption').checked, fullExif: $('#optFullExif').checked,
+    transcribe: $('#optTranscribe').checked, whisper: $('#optWhisper').value, speechLang: $('#optSpeechLang').value,
+    maxRows: Math.max(0, parseInt($('#optMaxRows').value, 10) || 0), raw: $('#optRaw').checked, mainOnly: $('#optMainOnly').checked,
+  };
+}
+function addItems(sources) {
+  for (const src of sources) {
+    const conv = src.ytId ? converters.find(c => c.id === 'youtube') : findConverter(src.name, src.type);
+    queue.push({ id: ++seq, src, name: src.name, size: src.size, conv, status: conv ? 'queued' : 'error', error: conv ? '' : '지원하지 않는 형식입니다', md: '', notes: [], progress: '' });
+  }
+  renderQueue(); if (!selectedId && queue.length) select(queue[queue.length - 1].id); run();
+}
+async function convertSource(src, opts, notes, progress, depth) {
+  const conv = src.ytId ? converters.find(c => c.id === 'youtube') : findConverter(src.name, src.type);
+  if (!conv) throw new Error('지원하지 않는 형식입니다');
+  const ctx = { opts, depth, progress, note: m => notes.push(depth ? `[${src.name}] ${m}` : m), convertChild: f => convertSource(f, opts, notes, progress, depth + 1) };
+  const r = await conv.convert(src, ctx);
+  return tidy(r.markdown || '');
+}
+async function run() {
+  if (busy) return; busy = true;
+  try {
+    let item;
+    while ((item = queue.find(q => q.status === 'queued'))) {
+      item.status = 'working'; item.notes = []; item.progress = '시작'; item.t0 = performance.now(); renderQueue(); if (item.id === selectedId) renderPreview();
+      let lastPaint = 0;
+      const progress = m => { item.progress = m; const now = performance.now(); if (now - lastPaint > 120) { lastPaint = now; updateItemRow(item); if (item.id === selectedId) renderPreview(); } };
+      try { item.md = await convertSource(item.src, readOpts(), item.notes, progress, 0); item.status = 'done'; }
+      catch (e) { console.error(e); item.status = 'error'; item.error = e && e.message || String(e); }
+      item.ms = performance.now() - item.t0;
+      renderQueue(); if (item.id === selectedId) renderPreview();
+    }
+  } finally { busy = false; }
+}
+
+/* ---------- 화면 ---------- */
+const STATUS = { queued: '대기', working: '변환 중', done: '완료', error: '오류' };
+function kindLabel(item) { return item.src.ytId ? 'YT' : (extOf(item.name) || '?').slice(0, 5); }
+function subText(item) {
+  if (item.status === 'working') return item.progress;
+  if (item.status === 'error') return item.error;
+  if (item.status === 'done') return `${item.md.length.toLocaleString()}자 · ${(item.ms / 1000).toFixed(1)}초` + (item.notes.length ? ` · 알림 ${item.notes.length}` : '');
+  return item.src.ytId ? 'YouTube 링크' : fmtBytes(item.size);
+}
+function renderQueue() {
+  const ul = $('#queue'); ul.textContent = '';
+  for (const it of queue) {
+    const li = document.createElement('li'); li.className = 'item'; li.dataset.id = it.id; li.setAttribute('role', 'option'); li.tabIndex = 0;
+    li.setAttribute('aria-selected', String(it.id === selectedId));
+    const k = document.createElement('span'); k.className = 'kind'; k.textContent = kindLabel(it);
+    const n = document.createElement('span'); n.className = 'iname'; n.textContent = it.name; n.title = it.name;
+    const s = document.createElement('span'); s.className = 'st'; s.dataset.s = it.status; s.textContent = STATUS[it.status];
+    const sub = document.createElement('span'); sub.className = 'isub'; sub.textContent = subText(it);
+    li.append(k, n, s, sub); ul.appendChild(li);
+  }
+  $('#qCount').textContent = queue.length;
+  $('#btnZip').disabled = !queue.some(q => q.status === 'done');
+}
+function updateItemRow(it) { const li = document.querySelector(`.item[data-id="${it.id}"] .isub`); if (li) li.textContent = subText(it); }
+function select(id) { selectedId = id; renderQueue(); renderPreview(); }
+function renderMarkdown(md) {
+  const html = DOMPurify.sanitize(marked.parse(md, { gfm: true, breaks: false }));
+  const box = document.createElement('div'); box.className = 'md'; box.innerHTML = html;
+  box.querySelectorAll('table').forEach(t => { const w = document.createElement('div'); w.className = 'tw'; t.replaceWith(w); w.appendChild(t); });
+  box.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  return box;
+}
+function renderPreview() {
+  const it = queue.find(q => q.id === selectedId); const body = $('#pBody'); const notes = $('#pNotes');
+  body.textContent = ''; notes.textContent = ''; notes.hidden = true;
+  const ready = it && it.status === 'done';
+  $('#btnCopy').disabled = $('#btnSave').disabled = !ready; $('#btnRedo').disabled = !it || it.status === 'working' || !it.conv;
+  if (!it) { $('#pName').textContent = '미리보기'; $('#pMeta').textContent = '변환이 끝난 파일을 고르면 결과가 여기에 나타납니다.'; body.innerHTML = '<div class="empty">아직 선택한 파일이 없습니다.</div>'; return; }
+  $('#pName').textContent = it.name; $('#pName').title = it.name;
+  $('#pMeta').textContent = `${it.conv ? it.conv.label : '알 수 없는 형식'} · ${STATUS[it.status]}` + (ready ? ` · ${it.md.split('\n').length.toLocaleString()}줄 · ${fmtBytes(new Blob([it.md]).size)}` : '');
+  if (it.notes.length) { notes.hidden = false; for (const n of it.notes) { const li = document.createElement('li'); li.textContent = n; notes.appendChild(li); } }
+  if (it.status === 'working' || it.status === 'queued') { const p = document.createElement('div'); p.className = 'progress'; p.textContent = it.status === 'queued' ? '변환 대기 중…' : it.progress + '…'; body.appendChild(p); return; }
+  if (it.status === 'error') { const p = document.createElement('div'); p.className = 'empty'; p.textContent = '변환하지 못했습니다: ' + it.error; body.appendChild(p); return; }
+  if (view === 'raw' || it.md.length > 1500000) { const pre = document.createElement('pre'); pre.className = 'raw'; pre.textContent = it.md; body.appendChild(pre); }
+  else body.appendChild(renderMarkdown(it.md));
+}
+function mdName(it) { return (it.src.ytId ? 'youtube_' + it.src.ytId : it.name.replace(/\.[^.\/]+$/, '').replace(/[\\/:*?"<>|]/g, '_')) + '.md'; }
+
+/* 저장: 아티팩트에서는 downloads 기능, 배포판에서는 일반 다운로드 */
+let dlNs;
+async function saveFile(filename, data, type) {
+  if (dlNs === undefined) dlNs = await useCap('downloads');
+  if (dlNs) {
+    try { await dlNs.save({ filename, data }); toast(filename + ' 저장'); }
+    catch (e) { if (e && e.code !== 'declined') toast('저장하지 못했습니다: ' + (e.message || e.code)); }
+    return;
+  }
+  const blob = data instanceof Blob ? data : new Blob([data], { type: type || 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast(filename + ' 저장');
+}
+let toastT; function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
+
+/* ---------- 이벤트 ---------- */
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { if (e.dataTransfer.files.length) addItems(Array.from(e.dataTransfer.files)); else { const t = e.dataTransfer.getData('text'); const id = youtubeId(t); if (id) addItems([{ ytId: id, name: 'YouTube ' + id }]); } });
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#fileInput').click(); } });
+drop.tabIndex = 0;
+$('#fileInput').addEventListener('change', e => { addItems(Array.from(e.target.files)); e.target.value = ''; });
+$('#ytForm').addEventListener('submit', e => {
+  e.preventDefault(); const v = $('#ytUrl').value; const id = youtubeId(v);
+  if (!id) { toast('YouTube 주소를 확인하세요 (예: https://youtu.be/영상ID)'); return; }
+  addItems([{ ytId: id, name: 'YouTube ' + id }]); $('#ytUrl').value = '';
+});
+$('#queue').addEventListener('click', e => { const li = e.target.closest('.item'); if (li) select(+li.dataset.id); });
+$('#queue').addEventListener('keydown', e => { const li = e.target.closest('.item'); if (li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(+li.dataset.id); } });
+$('#tabRender').addEventListener('click', () => { view = 'render'; $('#tabRender').setAttribute('aria-pressed', 'true'); $('#tabRaw').setAttribute('aria-pressed', 'false'); renderPreview(); });
+$('#tabRaw').addEventListener('click', () => { view = 'raw'; $('#tabRaw').setAttribute('aria-pressed', 'true'); $('#tabRender').setAttribute('aria-pressed', 'false'); renderPreview(); });
+$('#btnCopy').addEventListener('click', () => {
+  const it = queue.find(q => q.id === selectedId); if (!it) return;
+  const fallback = () => { view = 'raw'; $('#tabRaw').click(); const pre = document.querySelector('pre.raw'); if (pre) { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } toast('복사 권한이 없어 본문을 선택해 두었습니다. Ctrl+C로 복사하세요.'); };
+  try { navigator.clipboard.writeText(it.md).then(() => toast('Markdown을 복사했습니다'), fallback); } catch (e) { fallback(); }
+});
+$('#btnSave').addEventListener('click', () => { const it = queue.find(q => q.id === selectedId); if (it && it.status === 'done') saveFile(mdName(it), it.md); });
+$('#btnRedo').addEventListener('click', () => { const it = queue.find(q => q.id === selectedId); if (it && it.conv && it.status !== 'working') { it.status = 'queued'; it.md = ''; renderQueue(); renderPreview(); run(); } });
+$('#btnClear').addEventListener('click', () => { for (let i = queue.length - 1; i >= 0; i--) if (queue[i].status !== 'working') queue.splice(i, 1); selectedId = queue[0] ? queue[0].id : null; renderQueue(); renderPreview(); });
+$('#btnZip').addEventListener('click', async () => {
+  const done = queue.filter(q => q.status === 'done'); if (!done.length) return;
+  const z = new JSZip(); const used = new Set();
+  for (const it of done) { let n = mdName(it), k = 1; while (used.has(n)) n = mdName(it).replace(/\.md$/, `_${++k}.md`); used.add(n); z.file(n, it.md); }
+  saveFile('markdown_변환결과.zip', await z.generateAsync({ type: 'blob' }), 'application/zip');
+});
+
+/* 지원 형식 표시 + 파일 선택 필터 */
+(function initFormats() {
+  const box = $('#formats'); const exts = [];
+  for (const c of converters) {
+    const s = document.createElement('span'); s.className = 'fmt';
+    const b = document.createElement('b'); b.textContent = c.label; s.append(b, document.createTextNode(c.exts.length ? ' ' + c.exts.slice(0, 4).join(' ') : ' URL'));
+    box.appendChild(s); exts.push(...c.exts.map(e => '.' + e));
+  }
+  $('#fileInput').accept = exts.join(',') + ',image/*,audio/*';
+})();
+
+/* 처음 화면: 예시 CSV를 하나 변환해 보여줍니다 */
+(function loadExample() {
+  const csv = '의회명,회기,회의명,개최일,상정 안건 수\n예시시의회,제301회 임시회,본회의 제1차,2026-09-01,12\n예시시의회,제301회 임시회,행정복지위원회 제1차,2026-09-02,5\n예시시의회,제302회 정례회,예산결산특별위원회 제1차,2026-11-25,3\n';
+  addItems([new File([csv], '예시_회의개최현황.csv', { type: 'text/csv' })]);
+})();
+detectEnv();
+</script>
+
+</body>
+</html>
